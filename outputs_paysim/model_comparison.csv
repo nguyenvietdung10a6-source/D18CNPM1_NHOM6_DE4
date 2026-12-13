@@ -1,0 +1,5 @@
+model,precision_at_0.5,recall_at_0.5,f1_at_0.5,roc_auc,pr_auc
+HistGradientBoosting_Balanced,1.0,1.0,1.0,1.0,1.0
+RandomForest_Balanced,1.0,1.0,1.0,1.0,1.0
+DecisionTree_Balanced,1.0,0.9994,0.9997,0.9996,0.9994
+LogisticRegression_Balanced,0.2606,0.9964,0.4131,0.9942,0.9509

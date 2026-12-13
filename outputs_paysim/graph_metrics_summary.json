@@ -1,0 +1,10 @@
+{
+  "subgraph_nodes": 54397,
+  "subgraph_edges": 46228,
+  "density": 1.6e-05,
+  "weakly_connected_components": 8169,
+  "strongly_connected_components": 54397,
+  "average_clustering_undirected": 0.0,
+  "louvain_num_communities": 8185,
+  "louvain_modularity_Q": 0.9995
+}

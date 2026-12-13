@@ -1,0 +1,35 @@
+{
+  "n_rows": 6362620,
+  "n_cols": 11,
+  "step_min": 1,
+  "step_max": 743,
+  "missing_values": {
+    "step": 0,
+    "type": 0,
+    "amount": 0,
+    "nameOrig": 0,
+    "oldbalanceOrg": 0,
+    "newbalanceOrig": 0,
+    "nameDest": 0,
+    "oldbalanceDest": 0,
+    "newbalanceDest": 0,
+    "isFraud": 0,
+    "isFlaggedFraud": 0
+  },
+  "duplicate_rows_removed": 0,
+  "fraud_count": 8213,
+  "legit_count": 6354407,
+  "fraud_rate_pct": 0.1291,
+  "isFlaggedFraud_count": 16,
+  "isFlaggedFraud_true_positives": 16,
+  "amount_stats": {
+    "min": 0.0,
+    "median": 74871.94,
+    "mean": 179861.90354913071,
+    "q1": 13389.57,
+    "q3": 208721.4775,
+    "iqr_upper_fence": 501719.33875,
+    "iqr_outliers_count": 338078,
+    "max": 92445516.64
+  }
+}

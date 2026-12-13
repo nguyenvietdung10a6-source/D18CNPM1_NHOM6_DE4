@@ -1,0 +1,14 @@
+# Bỏ qua bộ dữ liệu gốc PaySim (~493.53 MB, vượt giới hạn 100 MB của GitHub)
+03_DuLieu/PS_20174392719_1491204439457_log.csv
+
+# Bỏ qua tệp tạm Python, Jupyter và Microsoft Office
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+~$*
+*.tmp
+.DS_Store
+Thumbs.db

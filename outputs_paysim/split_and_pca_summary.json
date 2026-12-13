@@ -1,0 +1,19 @@
+{
+  "filtered_rows": 2770409,
+  "train_rows": 2719123,
+  "train_fraud": 6559,
+  "test_rows": 51286,
+  "test_fraud": 1654,
+  "train_cutoff_step": 594,
+  "pca_explained_variance_ratio_top8": [
+    0.1993,
+    0.1078,
+    0.1037,
+    0.1028,
+    0.0826,
+    0.0714,
+    0.0611,
+    0.0586
+  ],
+  "pca_cumulative_variance_top8": 0.7873
+}

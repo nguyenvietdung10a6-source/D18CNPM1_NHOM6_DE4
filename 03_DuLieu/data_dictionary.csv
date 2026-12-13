@@ -1,0 +1,28 @@
+column_name,category,data_type,description_vi,domain_or_formula,notes
+step,raw,int64,Mốc thời gian giao dịch theo đơn vị giờ,1..743 (~30-31 ngày),Dùng để chia tập huấn luyện/kiểm thử theo thứ tự thời gian (time-based split)
+type,raw,object,Loại giao dịch ví điện tử,"PAYMENT, TRANSFER, CASH_OUT, DEBIT, CASH_IN",100% gian lận chỉ xuất hiện ở TRANSFER và CASH_OUT
+amount,raw,float64,Giá trị giao dịch tính theo đơn vị tiền tệ địa phương,"min=0, median=74872, mean=179862, max=92445517",Phân phối lệch phải mạnh; cần biến đổi log1p
+nameOrig,raw,object,Mã định danh tài khoản khởi tạo giao dịch,Chuỗi định dạng Cxxxxxxxxxx (Customer),Dùng làm đỉnh nguồn trong đồ thị giao dịch có hướng
+oldbalanceOrg,raw,float64,Số dư ban đầu của tài khoản nguồn trước giao dịch,>= 0,Có thể bằng 0 ở một số giao dịch bất thường
+newbalanceOrig,raw,float64,Số dư còn lại của tài khoản nguồn sau giao dịch,>= 0,Thường về 0 ngay sau giao dịch gian lận rút cạn ví
+nameDest,raw,object,Mã định danh tài khoản đích nhận giao dịch,Cxxxxxxxxxx (Customer) hoặc Mxxxxxxxxxx (Merchant),Tài khoản M* không có thông tin số dư trong PaySim
+oldbalanceDest,raw,float64,Số dư ban đầu của tài khoản đích trước giao dịch,>= 0,Bằng 0 với tài khoản thương nhân (M*)
+newbalanceDest,raw,float64,Số dư của tài khoản đích sau giao dịch,>= 0,Bằng 0 với tài khoản thương nhân (M*)
+isFraud,raw (target),int64,Nhãn mục tiêu đánh dấu giao dịch gian lận,0 (hợp lệ: 6354407) | 1 (gian lận: 8213; ~0.13%),Lớp mất cân bằng cực đoan
+isFlaggedFraud,raw,int64,Cờ cảnh báo của hệ thống quy tắc cũ (chuyển > 200000),0 | 1 (chỉ 16 bản ghi),Chỉ dùng để đối chiếu baseline; không đưa làm đặc trưng nếu rò rỉ quy tắc
+hour_of_day,engineered,int64,Giờ trong ngày trích từ step,step % 24,Phát hiện khung giờ giao dịch bất thường (đêm khuya)
+day_of_month,engineered,int64,Ngày mô phỏng trích từ step,(step - 1) // 24 + 1,Biến phụ trợ EDA theo dõi xu hướng theo ngày (không đưa vào 17 feature_cols huấn luyện)
+is_night_hour,engineered,int8,Cờ đánh dấu giao dịch trong khung giờ đêm khuya,1 nếu hour_of_day thuộc {0..5} ngược lại 0,Khung giờ có tỷ lệ gian lận tập trung cao trong PaySim
+is_transfer,engineered,int8,Cờ mã hóa nhị phân loại giao dịch TRANSFER,1 nếu type == 'TRANSFER' ngược lại 0 (CASH_OUT),Phân biệt bước chuyển tiền và bước rút tiền mặt
+log_amount,engineered,float64,Biến đổi logarit tự nhiên của giá trị giao dịch,log1p(amount),Giảm ảnh hưởng ngoại lai và độ lệch phải
+error_balance_orig,engineered,float64,Sai lệch đối chiếu số dư tài khoản nguồn,(newbalanceOrig + amount) - oldbalanceOrg,Phát hiện bất nhất kế toán khi rút/chuyển tiền
+error_balance_dest,engineered,float64,Sai lệch đối chiếu số dư tài khoản đích,(oldbalanceDest + amount) - newbalanceDest,Dấu hiệu đặc trưng của tài khoản trung gian (mule)
+orig_drained,engineered,int64,Cờ đánh dấu tài khoản nguồn bị rút cạn số dư,1 nếu oldbalanceOrg > 0 và newbalanceOrig == 0 ngược lại 0,Kịch bản phổ biến của chiếm đoạt ví điện tử
+dest_zero_after,engineered,int8,Cờ đánh dấu số dư tài khoản đích bằng 0 sau giao dịch có giá trị dương,1 nếu amount > 0 và newbalanceDest == 0 ngược lại 0,Nhận diện bất thường ghi có trên tài khoản nhận
+amount_to_oldbal_orig,engineered,float64,Tỷ lệ giá trị giao dịch trên số dư ban đầu nguồn,amount / (oldbalanceOrg + 1e-5),Giá trị gần 1.0 biểu thị rút toàn bộ số dư
+is_dest_merchant,engineered,int64,Cờ đánh dấu tài khoản đích là thương nhân,1 nếu nameDest bắt đầu bằng 'M' ngược lại 0,Biến phụ trợ EDA; tài khoản M* bị lọc khỏi tập TRANSFER/CASH_OUT nên không đưa vào 17 feature_cols
+orig_tx_count_past,engineered,int64,Số lượng giao dịch tích lũy trước đó của tài khoản nguồn,Cumulative count trên nameOrig sắp theo step,Tránh rò rỉ dữ liệu tương lai
+dest_tx_count_past,engineered,int64,Số lượng giao dịch tích lũy trước đó của tài khoản đích,Cumulative count trên nameDest sắp theo step,Phát hiện tài khoản nhận tiền dồn dập (money mule)
+orig_out_degree,graph_feature,int64,Bậc ra của tài khoản nguồn trên đồ thị huấn luyện,Out-degree trên mạng lưới TRANSFER/CASH_OUT (chỉ tính trên tập train),Đo mức độ phát tán dòng tiền
+dest_in_degree,graph_feature,int64,Bậc vào của tài khoản đích trên đồ thị huấn luyện,In-degree trên mạng lưới TRANSFER/CASH_OUT (chỉ tính trên tập train),Đo mức độ gom tiền từ nhiều nguồn
+dest_pagerank,graph_feature,float64,Chỉ số PageRank của tài khoản đích trên đồ thị,PageRank trên đồ thị có hướng có trọng số amount,Tính ở Khối F (top_suspicious_accounts.csv) để xếp hạng nút tập kết (ngoài 17 feature_cols phân lớp)
