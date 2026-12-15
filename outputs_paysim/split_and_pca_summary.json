@@ -5,6 +5,7 @@
   "test_rows": 51286,
   "test_fraud": 1654,
   "train_cutoff_step": 594,
+  "high_amount_top10pct_threshold": 545074.25,
   "pca_explained_variance_ratio_top8": [
     0.1993,
     0.1078,

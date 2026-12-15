@@ -350,6 +350,7 @@ def engineer_features_and_split(
         "test_rows": int(len(test_df)),
         "test_fraud": int(test_df["isFraud"].sum()),
         "train_cutoff_step": train_cutoff_step,
+        "high_amount_top10pct_threshold": round(float(train_df["amount"].quantile(0.90)), 2),
         "pca_explained_variance_ratio_top8": [round(float(x), 4) for x in pca.explained_variance_ratio_],
         "pca_cumulative_variance_top8": round(float(np.sum(pca.explained_variance_ratio_)), 4),
     }
@@ -713,8 +714,18 @@ def analyze_transaction_graph(df: pd.DataFrame, outdir: Path) -> dict[str, Any]:
                 "closeness_lcc": round(float(closeness.get(node, 0.0)), 6),
             }
         )
-    node_df = pd.DataFrame(node_rows).sort_values(["pagerank", "in_degree"], ascending=False)
+    node_df = pd.DataFrame(node_rows).sort_values(
+        ["pagerank", "in_degree", "account"], ascending=[False, False, True]
+    )
     node_df.head(50).to_csv(outdir / "top_suspicious_accounts.csv", index=False)
+
+    bridge_df = node_df[(node_df["in_degree"] > 0) & (node_df["out_degree"] > 0)].copy()
+    if not bridge_df.empty:
+        bridge_df["total_degree"] = bridge_df["in_degree"] + bridge_df["out_degree"]
+        bridge_df = bridge_df.sort_values(
+            ["total_degree", "pagerank", "account"], ascending=[False, False, True]
+        ).drop(columns=["total_degree"])
+    bridge_df.to_csv(outdir / "bridge_accounts.csv", index=False)
 
     # Vẽ đồ thị con quanh các tài khoản trọng yếu (Top PageRank hubs + nút cầu nối) kèm cạnh lân cận 1-hop
     if n_nodes > 0:
@@ -722,14 +733,14 @@ def analyze_transaction_graph(df: pd.DataFrame, outdir: Path) -> dict[str, Any]:
         bridge_nodes = [n for n in G.nodes() if in_deg.get(n, 0) > 0 and out_deg.get(n, 0) > 0]
         bridge_nodes = sorted(
             bridge_nodes,
-            key=lambda n: (in_deg.get(n, 0) + out_deg.get(n, 0), pagerank.get(n, 0.0)),
+            key=lambda n: (in_deg.get(n, 0) + out_deg.get(n, 0), pagerank.get(n, 0.0), n),
             reverse=True,
         )[:3]
         seed_nodes = list(dict.fromkeys(top_hubs + bridge_nodes))
 
         sub_nodes = set(seed_nodes)
         for s in seed_nodes:
-            neighbors = list(G.predecessors(s)) + list(G.successors(s))
+            neighbors = sorted(set(list(G.predecessors(s)) + list(G.successors(s))))
             # Ưu tiên giữ toàn bộ cạnh gian lận và tối đa 18 láng giềng trọng số cao nhất mỗi cụm để trực quan rõ ràng
             neighbors_sorted = sorted(
                 neighbors,
@@ -738,6 +749,7 @@ def analyze_transaction_graph(df: pd.DataFrame, outdir: Path) -> dict[str, Any]:
                     + (G[s][nb]["fraud_tx"] if G.has_edge(s, nb) else 0),
                     (G[nb][s]["weight"] if G.has_edge(nb, s) else 0.0)
                     + (G[s][nb]["weight"] if G.has_edge(s, nb) else 0.0),
+                    nb,
                 ),
                 reverse=True,
             )
@@ -746,7 +758,15 @@ def analyze_transaction_graph(df: pd.DataFrame, outdir: Path) -> dict[str, Any]:
         H = G.subgraph(sub_nodes)
         fig, ax = plt.subplots(figsize=(10.5, 7.2))
         pos: dict[Any, np.ndarray] = {}
-        comps = sorted(nx.weakly_connected_components(H), key=len, reverse=True)
+        seed_rank = {s: idx for idx, s in enumerate(seed_nodes)}
+        comps = sorted(
+            nx.weakly_connected_components(H),
+            key=lambda comp: (
+                min((seed_rank[s] for s in comp if s in seed_rank), default=999),
+                -len(comp),
+                min(comp),
+            ),
+        )
         n_cols_grid = 3
         for c_idx, comp_nodes in enumerate(comps):
             row_i = c_idx // n_cols_grid
@@ -758,7 +778,7 @@ def analyze_transaction_graph(df: pd.DataFrame, outdir: Path) -> dict[str, Any]:
             if len(seeds_in_comp) == 1 and comp_sub.number_of_nodes() > 1:
                 center = seeds_in_comp[0]
                 pos[center] = np.array([cx, cy])
-                others = [n for n in comp_sub.nodes() if n != center]
+                others = sorted(n for n in comp_sub.nodes() if n != center)
                 angles = np.linspace(0, 2 * np.pi, len(others), endpoint=False)
                 for ang, nb in zip(angles, others):
                     rad = 1.45 if H.has_edge(center, nb) else 1.25

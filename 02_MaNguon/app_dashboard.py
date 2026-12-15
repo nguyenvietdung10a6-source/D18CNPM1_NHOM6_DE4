@@ -73,24 +73,36 @@ def load_dashboard_bundle(outdir: Path) -> dict[str, Any]:
 
     charts = sorted(p.name for p in outdir.glob("*.png"))
     suspicious_accounts = _read_csv_records("top_suspicious_accounts.csv")
-    account_lookup = {str(r["account"]): r for r in suspicious_accounts if r.get("account")}
+    bridge_accounts = _read_csv_records("bridge_accounts.csv")
+    combined_accounts: list[dict[str, Any]] = []
+    seen_accounts: set[str] = set()
+    for row in suspicious_accounts + bridge_accounts:
+        acc = str(row.get("account", ""))
+        if acc and acc not in seen_accounts:
+            seen_accounts.add(acc)
+            combined_accounts.append(row)
+    account_lookup = {str(r["account"]): r for r in combined_accounts if r.get("account")}
+    split_and_pca = _read_json("split_and_pca_summary.json", {})
 
     return {
         "eda_summary": _read_json("eda_summary.json", {}),
         "eda_by_type": _read_csv_records("eda_by_type.csv"),
         "eda_by_hour": _read_csv_records("eda_by_hour.csv"),
-        "split_and_pca": _read_json("split_and_pca_summary.json", {}),
+        "split_and_pca": split_and_pca,
         "association_rules": _read_csv_records("association_rules.csv"),
         "model_comparison": _read_csv_records("model_comparison.csv"),
         "threshold_tuning": _read_csv_records("threshold_tuning.csv"),
         "graph_metrics": _read_json("graph_metrics_summary.json", {}),
         "top_suspicious_accounts": suspicious_accounts,
+        "bridge_accounts": bridge_accounts,
+        "all_watchlist_accounts": combined_accounts,
         "charts": charts,
         "model_info": {
             "loaded": model_bundle is not None,
             "model_name": model_bundle["model_name"] if model_bundle else "HistGradientBoosting_Balanced (Chưa có joblib)",
             "best_threshold": float(model_bundle["best_threshold"]) if model_bundle else 0.45,
             "feature_cols": list(model_bundle["feature_cols"]) if model_bundle else DEFAULT_FEATURE_COLS,
+            "high_amount_top10pct_threshold": float(split_and_pca.get("high_amount_top10pct_threshold", 545074.25)),
         },
         "_model_bundle": model_bundle,
         "_account_lookup": account_lookup,
@@ -154,9 +166,10 @@ def score_transaction(payload: dict[str, Any], bundle: dict[str, Any]) -> dict[s
         prob = min(0.999, heuristic)
         model_source = "Heuristic dự phòng (chưa có best_model.joblib)"
 
-    # Kiểm tra các tín hiệu luật kết hợp FP-Growth (Khối D)
+    # Kiểm tra các tín hiệu luật kết hợp FP-Growth (Khối D) theo ngưỡng Top 10% thực tế từ tập train
+    high_amt_thr = float(bundle.get("model_info", {}).get("high_amount_top10pct_threshold", 545074.25))
     matched_rules: list[dict[str, Any]] = []
-    if dest_zero_after and orig_drained and amount >= 500_000:
+    if dest_zero_after and orig_drained and amount >= high_amt_thr:
         matched_rules.append({
             "rule": "{DEST_ZERO_AFTER, HIGH_AMOUNT_TOP10PCT, ORIG_DRAINED} ⇒ IS_FRAUD",
             "confidence": "99.64%",
@@ -174,7 +187,7 @@ def score_transaction(payload: dict[str, Any], bundle: dict[str, Any]) -> dict[s
             "confidence": "90.60%",
             "lift": "7.81",
         })
-    if amount >= 500_000 and orig_drained and not is_transfer:
+    if amount >= high_amt_thr and orig_drained and not is_transfer:
         matched_rules.append({
             "rule": "{HIGH_AMOUNT_TOP10PCT, ORIG_DRAINED, TYPE_CASH_OUT} ⇒ IS_FRAUD",
             "confidence": "82.30%",
@@ -383,11 +396,24 @@ HTML_PAGE = r"""<!DOCTYPE html>
     </div>
     <div class="grid-2">
       <div class="card">
-        <h2>Thống kê gian lận theo loại giao dịch (eda_by_type.csv)</h2>
-        <div class="table-wrap">
+        <h2>Thống kê gian lận theo loại giao dịch (eda_by_type.csv) &amp; Khung giờ (eda_by_hour.csv)</h2>
+        <div class="table-wrap" style="max-height:210px; margin-bottom:14px">
           <table>
             <thead><tr><th>Loại GD</th><th>Tổng GD</th><th>Gian lận</th><th>Tỷ lệ (%)</th><th>Median Amount</th></tr></thead>
             <tbody id="tblByType"></tbody>
+          </table>
+        </div>
+        <div class="controls" style="margin-bottom:8px">
+          <strong style="font-size:0.9rem; color:var(--navy-mid)">Khung giờ cao điểm (0h–5h tô nổi bật)</strong>
+          <select id="hourFilter">
+            <option value="night">Khung giờ đêm (0h–5h)</option>
+            <option value="all">Cả 24 giờ trong ngày</option>
+          </select>
+        </div>
+        <div class="table-wrap" style="max-height:210px">
+          <table>
+            <thead><tr><th>Giờ</th><th>Tổng GD</th><th>Gian lận</th><th>Tỷ lệ (%)</th><th>Mean Amount</th></tr></thead>
+            <tbody id="tblByHour"></tbody>
           </table>
         </div>
       </div>
@@ -450,7 +476,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <img class="chart-img" src="/charts/07_fraud_network_subgraph.png" alt="Đồ thị con mạng lưới gian lận" />
       </div>
       <div class="card">
-        <h2>Top 50 tài khoản nghi vấn (top_suspicious_accounts.csv)</h2>
+        <h2>Danh sách tài khoản trọng yếu (Top 50 PageRank Hubs &amp; 6 Nút cầu nối)</h2>
         <div class="controls">
           <input type="text" id="accSearch" placeholder="Tìm mã tài khoản (vd: C716083600)..." />
           <select id="accRoleFilter">
@@ -478,7 +504,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <span class="muted">Nạp nhanh kịch bản mẫu:</span>
           <button class="btn-outline" type="button" onclick="applyPreset('legit')">Giao dịch hợp lệ</button>
           <button class="btn-outline" type="button" onclick="applyPreset('fraud_drain')">Gian lận rút cạn ví</button>
-          <button class="btn-outline" type="button" onclick="applyPreset('mule_night')">Chuyển đêm vào Money Mule</button>
+          <button class="btn-outline" type="button" onclick="applyPreset('mule_night')">Chuyển vào Money Mule Hub</button>
+          <button class="btn-outline" type="button" onclick="applyPreset('bridge_node')">Qua Nút cầu nối</button>
         </div>
         <form id="simForm">
           <div class="form-grid">
@@ -621,6 +648,27 @@ function renderByType() {
   });
 }
 
+function renderByHour() {
+  const mode = document.getElementById("hourFilter").value;
+  const tb = document.getElementById("tblByHour");
+  clearEl(tb);
+  (STATE.eda_by_hour || [])
+    .filter((r) => mode === "all" || (Number(r.hour_of_day) >= 0 && Number(r.hour_of_day) <= 5))
+    .forEach((r) => {
+      const hr = Number(r.hour_of_day);
+      const tr = document.createElement("tr");
+      if (hr >= 0 && hr <= 5) tr.style.background = "#FFFBEB";
+      tr.append(
+        makeCell(`${hr}h`),
+        makeCell(fmtNum(r.total_tx)),
+        makeCell(fmtNum(r.fraud_tx)),
+        makeCell(`${Number(r.fraud_rate_pct || 0).toFixed(2)}%`),
+        makeCell(fmtNum(r.mean_amount, 0)),
+      );
+      tb.appendChild(tr);
+    });
+}
+
 function renderRules() {
   const q = document.getElementById("ruleSearch").value.trim().toUpperCase();
   const minLift = Number(document.getElementById("minLiftSlider").value);
@@ -716,7 +764,7 @@ function renderAccounts() {
   const role = document.getElementById("accRoleFilter").value;
   const tb = document.getElementById("tblAccounts");
   clearEl(tb);
-  (STATE.top_suspicious_accounts || [])
+  (STATE.all_watchlist_accounts || STATE.top_suspicious_accounts || [])
     .filter((r) => {
       const isBridge = Number(r.in_degree) > 0 && Number(r.out_degree) > 0;
       if (role === "bridge" && !isBridge) return false;
@@ -753,6 +801,7 @@ function applyPreset(kind) {
     document.getElementById("f_oldDest").value = 250000;
     document.getElementById("f_newDest").value = 370000;
     document.getElementById("f_nameDest").value = "";
+    document.getElementById("f_destIn").value = 1;
   } else if (kind === "fraud_drain") {
     document.getElementById("f_type").value = "TRANSFER";
     document.getElementById("f_amount").value = 950000;
@@ -762,6 +811,17 @@ function applyPreset(kind) {
     document.getElementById("f_oldDest").value = 0;
     document.getElementById("f_newDest").value = 0;
     document.getElementById("f_nameDest").value = "";
+    document.getElementById("f_destIn").value = 1;
+  } else if (kind === "bridge_node") {
+    document.getElementById("f_type").value = "TRANSFER";
+    document.getElementById("f_amount").value = 680000;
+    document.getElementById("f_hour").value = 4;
+    document.getElementById("f_oldOrg").value = 680000;
+    document.getElementById("f_newOrg").value = 0;
+    document.getElementById("f_oldDest").value = 0;
+    document.getElementById("f_newDest").value = 0;
+    document.getElementById("f_nameDest").value = "C991247178";
+    document.getElementById("f_destIn").value = 9;
   } else {
     document.getElementById("f_type").value = "TRANSFER";
     document.getElementById("f_amount").value = 1250000;
@@ -771,6 +831,7 @@ function applyPreset(kind) {
     document.getElementById("f_oldDest").value = 150000;
     document.getElementById("f_newDest").value = 150000;
     document.getElementById("f_nameDest").value = "C716083600";
+    document.getElementById("f_destIn").value = 56;
   }
 }
 
@@ -860,12 +921,14 @@ async function init() {
   STATE = await res.json();
   renderKPIs();
   renderByType();
+  renderByHour();
   renderRules();
   renderModels();
   renderThreshold();
   setupClsCharts();
   renderAccounts();
 
+  document.getElementById("hourFilter").addEventListener("change", renderByHour);
   document.getElementById("ruleSearch").addEventListener("input", renderRules);
   document.getElementById("minLiftSlider").addEventListener("input", renderRules);
   document.getElementById("thrSlider").addEventListener("input", renderThreshold);

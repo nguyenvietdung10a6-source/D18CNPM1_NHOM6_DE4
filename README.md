@@ -19,7 +19,7 @@ Lop_Nhom_De4/
 ├── 04_SlideBaoVe/
 │   ├── SlideBaoVe_De4_PhatHienGianLanViDienTu.pptx
 │   └── SlideBaoVe_De4_PhatHienGianLanViDienTu.pdf
-├── outputs_paysim/                      # Kết quả thực nghiệm (8 biểu đồ PNG, 9 bảng CSV/JSON, best_model.joblib)
+├── outputs_paysim/                      # Kết quả thực nghiệm (8 biểu đồ PNG, 10 bảng CSV/JSON, best_model.joblib)
 └── README.md
 ```
 
@@ -71,4 +71,4 @@ Thư mục `outputs_paysim/` sẽ tự động sinh:
 3. `association_rules.csv`: Các luật kết hợp (`Support`, `Confidence`, `Lift`) khai phá bằng FP-Growth trên nhóm giao dịch rủi ro.
 4. `model_comparison.csv`, `threshold_tuning.csv`, `best_model.joblib`: So sánh 4 mô hình phân lớp mất cân bằng, tinh chỉnh 19 ngưỡng và mô hình tối ưu phục vụ suy luận trên Dashboard UI.
 5. **6 biểu đồ đánh giá phân lớp (Chương 4):** `01_confusion_matrix.png`, `02_roc_curve.png`, `03_pr_curve.png`, `04_threshold_tradeoff.png`, `05_feature_importance.png`, `06_probability_calibration.png`.
-6. `graph_metrics_summary.json`, `top_suspicious_accounts.csv`, `07_fraud_network_subgraph.png`: Phân tích đồ thị giao dịch có hướng (`Degree`, `Closeness`, `Betweenness Centrality`, `PageRank`, cộng đồng Louvain và chỉ số `Modularity Q`).
+6. `graph_metrics_summary.json`, `top_suspicious_accounts.csv`, `bridge_accounts.csv`, `07_fraud_network_subgraph.png`: Phân tích đồ thị giao dịch có hướng (`Degree`, `Closeness`, `Betweenness Centrality`, `PageRank`, danh sách nút cầu nối, cộng đồng Louvain và chỉ số `Modularity Q`).
